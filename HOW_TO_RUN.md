@@ -6,14 +6,22 @@
 - SDK-1.1M with the STM32F427VITx processor module.
 - USB cable connected to the board's **DBG USB** connector.
 
-Select the exercise with `assignment_part` in `lab1/Src/main.c`: `1` or `2` (the default).
+The firmware starts Lab 2 Variant 2 (Garland). The CubeIDE project is still named `lab1`. The old LED exercise is in `lab1/Src/part1.c`.
 
-- Part 1 runs four LED sequences. Press the PC15 button to change sequences.
-- Part 2 adds serial commands and four custom sequence slots. Connect to USART6 (PC6 TX, PC7 RX) at 38400 baud, 8 data bits, no parity, one stop bit, and no flow control.
+Connect to USART6 (PC6 TX, PC7 RX) at **38400 baud, 8N1, no flow control**. Turn off local echo so you see the firmware's echo.
 
-For part 2, send `set 1` through `set 8` to select a saved sequence. Send `new gryn`, then `fast`, `medium`, or `slow` when prompted. The letters mean green, red, yellow, and off; sequences accept 2–8 letters. Custom sequences occupy slots 5–8 and then wrap around. Use `set interrupts on` or `set interrupts off` to choose interrupt or polling button handling.
+- Press the board button or send `set 1` through `set 8` to select a saved sequence.
+- Send `new gryn`, then `fast`, `medium`, or `slow`. The letters mean green, red, yellow, and off. Sequences accept 2–8 letters. Custom sequences cycle through slots 5–8.
+- Send `set interrupts on` or `set interrupts off` to switch USART6 between interrupts and polling. The firmware starts in interrupt mode.
 
-Read `main.c` first for startup, then `part1.c` or `part2.c` for the application. `lab1/Inc/board.h` holds hardware addresses and pin constants. A register pointer refers to a hardware control value; reading or writing through it accesses the peripheral. `volatile` makes those accesses happen even when the compiler optimizes the code. `SysTick_Handler` runs every millisecond and increments `system_millis`, allowing the main loop to measure time without stopping to wait.
+Read `main.c` for startup, `part2.c` for the garland and command parser, and `uart.c` for the UART. SysTick increments a millisecond counter. The application checks that counter to advance the LEDs without delaying the main loop. In interrupt mode, the UART interrupt moves bytes between USART6 and the receive/transmit queues.
+
+See the [Lab 2 requirements](docs/LAB2_REQUIREMENTS.md) and [checklist](docs/LAB2_CHECKLIST.md).
+
+## Lab 2 builds
+
+- **Part 2, custom UART:** build the project as checked in. It sets up USART6 directly using its registers.
+- **Part 1, HAL UART:** add STM32CubeF4 HAL and CMSIS to the project and define `LAB2_USE_HAL` and `STM32F427xx` in the compiler settings. Use a HAL configuration enabling UART, RCC, and Cortex support, and compile the corresponding HAL sources including the HAL core and the CMSIS `system_stm32f4xx.c` file. Keep the startup file and interrupt handlers in this project. The checked-in project does not bundle STM32CubeF4 and defaults to the custom driver.
 
 ## Open and build
 
@@ -29,6 +37,16 @@ Read `main.c` first for startup, then `part1.c` or `part2.c` for the application
 4. Click **Debug**. When execution stops at `main`, press **Resume (F8)**. The selected LED sequence should start.
 
 The OpenOCD files `lab1/SDK1_1_M FTDBG.cfg` and `lab1/SDK11M_FT.cfg` configure the SDK-1.1M's built-in FTDI JTAG debugger for STM32F427.
+
+## Lab 2 UART end-to-end test
+
+With the board running freshly reset firmware and the serial terminal closed, run the Python test against the SDK debugger's interface 1 UART device. Substitute the actual device path if it differs.
+
+```bash
+python3 tests/lab2_uart_e2e.py /dev/ttyUSB1
+```
+
+The test checks exact UART echo and replies in both interrupt and polling modes, including sequence creation and slot rollover. It sends each command in one write by default. To reproduce manual input, add `--byte-delay-ms 5`. Reset the board before each run so the custom sequence slots start empty. Run the same test separately after flashing each firmware build.
 
 ## If the debugger cannot connect
 

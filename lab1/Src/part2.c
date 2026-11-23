@@ -1,7 +1,8 @@
 #include "board.h"
+#include "uart.h"
 #include <string.h>
 
-enum { UART_BAUD = 38400, MODE_COUNT = 8, USER_MODE_FIRST = 4, LINE_CAPACITY = 32 };
+enum { MODE_COUNT = 8, USER_MODE_FIRST = 4, LINE_CAPACITY = 32 };
 
 typedef struct {
     char states[8];
@@ -11,8 +12,6 @@ typedef struct {
     uint32_t changed_at;
 } Sequence;
 
-static volatile bool button_event;
-static volatile uint32_t last_button_irq_ms;
 static Sequence sequences[MODE_COUNT] = {{{'g', 'n', 'r', 'n'}, 4, 0, 200, 0},
                                          {{'g', 'y', 'r', 'n'}, 4, 0, 500, 0},
                                          {{'r', 'n', 'y', 'n', 'g', 'n'}, 6, 0, 1000, 0},
@@ -22,74 +21,28 @@ static bool awaiting_period;
 static int pending_length;
 static int active_mode;
 static int next_user_slot = USER_MODE_FIRST;
-static bool interrupts_enabled = true;
 static bool button_latched;
 static uint32_t button_changed_at;
 
-static void uart_putc(char c)
+static void console_putc(char byte)
 {
-    while ((*USART6_SR & (1U << 7)) == 0) {
-    }
-    *USART6_DR = (unsigned char)c;
+    // Keep console replies intact if the transmit queue fills up.
+    while (!uart_putc(byte)) {}
 }
 
 static void uart_write(const char *s)
 {
     while (*s != '\0') {
         if (*s == '\n') {
-            uart_putc('\r');
+            console_putc('\r');
         }
-        uart_putc(*s++);
+        console_putc(*s++);
     }
 }
 
 static void uart_write_number(int value)
 {
-    uart_putc((char)('0' + value));
-}
-
-static void uart_init(void)
-{
-    *RCC_AHB1ENR |= (1U << 2);
-    *RCC_APB2ENR |= (1U << 5);
-    (void)*RCC_APB2ENR;
-
-    *GPIOC_MODER &= ~((3U << 12) | (3U << 14));
-    *GPIOC_MODER |= (2U << 12) | (2U << 14);
-    *GPIOC_AFRL &= ~((15U << 24) | (15U << 28));
-    *GPIOC_AFRL |= (8U << 24) | (8U << 28);
-    *GPIOC_PUPDR &= ~((3U << 12) | (3U << 14));
-    *GPIOC_PUPDR |= (1U << 14);
-
-    *USART6_CR1 = 0;
-    *USART6_CR2 = 0;
-    *USART6_CR3 = 0;
-    *USART6_BRR = (CORE_CLOCK_HZ + (UART_BAUD / 2)) / UART_BAUD;
-    *USART6_CR1 = (1U << 13) | (1U << 3) | (1U << 2);
-}
-
-static void button_interrupt_init(void)
-{
-    *RCC_APB2ENR |= (1U << 14);
-    *SYSCFG_EXTICR4 &= ~(15U << 12);
-    *SYSCFG_EXTICR4 |= (2U << 12);
-    *EXTI_RTSR &= ~(1U << BUTTON_PIN);
-    *EXTI_FTSR |= (1U << BUTTON_PIN);
-    *EXTI_PR = (1U << BUTTON_PIN);
-    *EXTI_IMR |= (1U << BUTTON_PIN);
-    *NVIC_ISER1 = (1U << 8);
-}
-
-void EXTI15_10_IRQHandler(void)
-{
-    if ((*EXTI_PR & (1U << BUTTON_PIN)) != 0) {
-        *EXTI_PR = (1U << BUTTON_PIN);
-        const uint32_t now = system_millis;
-        if ((uint32_t)(now - last_button_irq_ms) >= 150) {
-            last_button_irq_ms = now;
-            button_event = true;
-        }
-    }
+    console_putc((char)('0' + value));
 }
 
 static void show_state(char state)
@@ -132,30 +85,6 @@ static void next_mode(void)
             return;
         }
     }
-}
-
-static void set_button_interrupts(bool enabled)
-{
-    interrupts_enabled = enabled;
-    if (enabled) {
-        *EXTI_PR = (1U << BUTTON_PIN);
-        *EXTI_IMR |= (1U << BUTTON_PIN);
-        *NVIC_ISER1 = (1U << 8);
-        uart_write("Button EXTI interrupts on.\n");
-    } else {
-        *EXTI_IMR &= ~(1U << BUTTON_PIN);
-        *NVIC_ICER1 = (1U << 8);
-        uart_write("Button EXTI interrupts off; button is polled.\n");
-    }
-}
-
-static bool uart_getc(char *out)
-{
-    if ((*USART6_SR & (1U << 5)) == 0) {
-        return false;
-    }
-    *out = (char)(*USART6_DR & 0xFFUL);
-    return true;
 }
 
 static bool parse_mode_number(const char *s, int *mode)
@@ -217,6 +146,8 @@ static void process_command(const char *line)
         sequence->index = 0;
         sequence->period_ms = period;
         sequence->changed_at = system_millis;
+        if (active_mode == next_user_slot)
+            show_state(sequence->states[0]);
         uart_write("Saved as sequence ");
         uart_write_number(next_user_slot + 1);
         uart_write(".\n");
@@ -242,11 +173,13 @@ static void process_command(const char *line)
         return;
     }
     if (strcmp(line, "set interrupts on") == 0) {
-        set_button_interrupts(true);
+        uart_set_interrupts(true);
+        uart_write("OK\n");
         return;
     }
     if (strcmp(line, "set interrupts off") == 0) {
-        set_button_interrupts(false);
+        uart_set_interrupts(false);
+        uart_write("OK\n");
         return;
     }
     if (strncmp(line, "set ", 4) == 0) {
@@ -265,26 +198,38 @@ static void read_command(void)
 {
     static char line[LINE_CAPACITY];
     static int line_length;
+    static bool overflow;
+    static bool saw_cr;
 
-    char received;
-    if (uart_getc(&received)) {
-        if (received == '\r' || received == '\n') {
-            if (received == '\r') {
-                uart_write("\n");
-            }
-            if (line_length != 0) {
-                line[line_length] = '\0';
-                process_command(line);
-                line_length = 0;
-            }
-        } else if (received == 8 || received == 127) {
-            if (line_length != 0) {
+    char byte;
+    if (!uart_getc(&byte))
+        return;
+
+    console_putc(byte);
+    if (byte == '\r' || byte == '\n') {
+        bool end_of_line = byte == '\r' || !saw_cr;
+        saw_cr = byte == '\r';
+        if (!end_of_line)
+            return;
+        if (byte == '\r')
+            console_putc('\n');
+        if (overflow) {
+            uart_write("Command too long.\n");
+        } else if (line_length != 0) {
+            line[line_length] = '\0';
+            process_command(line);
+        }
+        line_length = 0;
+        overflow = false;
+    } else {
+        saw_cr = false;
+        if (byte == '\b' || byte == 127) {
+            if (line_length != 0)
                 --line_length;
-                uart_write("\b \b");
-            }
         } else if (line_length < LINE_CAPACITY - 1) {
-            line[line_length++] = received;
-            uart_putc(received);
+            line[line_length++] = byte;
+        } else {
+            overflow = true;
         }
     }
 }
@@ -295,27 +240,13 @@ static void update_button(void)
 
     const uint32_t now = system_millis;
     const bool pressed = (*GPIOC_IDR & (1U << BUTTON_PIN)) == 0;
-    if (!interrupts_enabled) {
-        if (pressed != previous_button_pressed) {
-            previous_button_pressed = pressed;
-            button_changed_at = now;
-        } else if (pressed && !button_latched && (uint32_t)(now - button_changed_at) >= 30) {
-            button_latched = true;
+    if (pressed != previous_button_pressed) {
+        previous_button_pressed = pressed;
+        button_changed_at = now;
+    } else if (pressed != button_latched && now - button_changed_at >= 30U) {
+        button_latched = pressed;
+        if (pressed)
             next_mode();
-        } else if (!pressed && button_latched && (uint32_t)(now - button_changed_at) >= 30) {
-            button_latched = false;
-        }
-    } else {
-        if (!pressed) {
-            button_latched = false;
-        }
-        if (button_event) {
-            button_event = false;
-            if (!button_latched) {
-                button_latched = true;
-                next_mode();
-            }
-        }
     }
 }
 
@@ -333,7 +264,7 @@ static void update_sequence(void)
 void part2_run(void)
 {
     uart_init();
-    button_interrupt_init();
+    uart_set_interrupts(true);
     uart_write("Garland ready. Commands: new gryn, set 1..8, set interrupts on|off\n");
     select_mode(0);
 

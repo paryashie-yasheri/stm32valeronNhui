@@ -1,11 +1,21 @@
 #include "board.h"
 
-static const int assignment_part = 1;
+#ifdef LAB2_USE_HAL
+#include "stm32f4xx_hal.h"
+#else
+// The custom build uses the reset clock configuration (16 MHz HSI).
+void SystemInit(void)
+{
+}
+#endif
 volatile uint32_t system_millis;
 
 void SysTick_Handler(void)
 {
     ++system_millis;
+#ifdef LAB2_USE_HAL
+    HAL_IncTick();
+#endif
 }
 
 static void gpio_init(void)
@@ -36,14 +46,13 @@ static void systick_init(void)
 
 int main(void)
 {
+#ifdef LAB2_USE_HAL
+    HAL_Init();
+#endif
     gpio_init();
     systick_init();
 
-    if (assignment_part == 1) {
-        part1_run();
-    } else {
-        part2_run();
-    }
+    part2_run();
 
     for (;;) {
     }

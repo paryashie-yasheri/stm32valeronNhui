@@ -132,8 +132,9 @@ void USART6_IRQHandler(void)
 #endif
 
 #ifdef LAB2_USE_HAL
-static void configure_usart(void)
+static void configure_usart(uint32_t peripheral_clock_hz)
 {
+    (void)peripheral_clock_hz; /* HAL derives the peripheral clock from RCC. */
     uart.Instance = USART6;
     uart.Init.BaudRate = 38400;
     uart.Init.WordLength = UART_WORDLENGTH_8B;
@@ -145,13 +146,12 @@ static void configure_usart(void)
     HAL_UART_Init(&uart);
 }
 #else
-static void configure_usart(void)
+static void configure_usart(uint32_t peripheral_clock_hz)
 {
     *USART6_CR1 = 0;
     *USART6_CR2 = 0;
     *USART6_CR3 = 0;
-    // The project runs from the reset clock configuration: APB2 is 16 MHz.
-    *USART6_BRR = (CORE_CLOCK_HZ + 19200U) / 38400U;
+    *USART6_BRR = (peripheral_clock_hz + 19200U) / 38400U;
     *USART6_CR1 = (1U << 13) | (1U << 3) | (1U << 2);
 }
 #endif
@@ -218,7 +218,7 @@ static bool poll_transmit(char byte)
 }
 #endif
 
-void uart_init(void)
+void uart_init(uint32_t peripheral_clock_hz)
 {
     const uint32_t gpio_c_clock_enable = 1U << 2;
     const uint32_t usart6_clock_enable = 1U << 5;
@@ -249,7 +249,7 @@ void uart_init(void)
     *GPIOC_PUPDR = (*GPIOC_PUPDR & ~(tx_pull_mask | rx_pull_mask))
         | tx_no_pull | rx_pull_up;
 
-    configure_usart();
+    configure_usart(peripheral_clock_hz);
 }
 
 void uart_set_interrupts(bool enabled)

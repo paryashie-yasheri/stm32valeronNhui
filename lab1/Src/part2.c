@@ -263,7 +263,7 @@ static void update_sequence(void)
 
 void part2_run(void)
 {
-    uart_init();
+    uart_init(CORE_CLOCK_HZ);
     uart_set_interrupts(true);
     uart_write("Garland ready. Commands: new gryn, set 1..8, set interrupts on|off\n");
     select_mode(0);

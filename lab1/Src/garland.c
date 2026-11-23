@@ -62,6 +62,11 @@ void garland_init(uint32_t now)
     restart();
 }
 
+bool garland_is_editing(void)
+{
+    return editing;
+}
+
 static int level(const Step *step, unsigned color)
 {
     return step->color == (Color)color ? step->brightness * (GARLAND_FULL / 100) : 0;
@@ -224,8 +229,7 @@ unsigned garland_key(char key, char reply[GARLAND_REPLY_SIZE])
 
     if (editing)
         return (unsigned)snprintf(reply, GARLAND_REPLY_SIZE,
-            "%s | Edit %u/%u: %s %u%% %u ms %s\r\n"
-            "g/y/r/o=color +/-=brightness [/]=time f=fade a=add s=save q=cancel\r\n",
+            "%s | Edit %u/%u: %s %u%% %u ms %s\r\n",
             status, (unsigned)draft.count, (unsigned)MAX_STEPS, colors[pending.color],
             pending.color == OFF ? 0U : (unsigned)pending.brightness,
             (unsigned)pending.duration, pending.fade ? "fade" : "hold");

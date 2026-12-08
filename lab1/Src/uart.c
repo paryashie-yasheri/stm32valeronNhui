@@ -89,12 +89,21 @@ void USART6_IRQHandler(void)
 #else
 
 enum {
-    RX_READY = 1U << 5, TX_READY = 1U << 7,
-    RX_IRQ = 1U << 5, TX_IRQ = 1U << 7,
+    RX_READY = 1U << 5,   // SR.RXNE: a received byte is ready to read from DR.
+    TX_READY = 1U << 7,   // SR.TXE: DR can accept the next byte to transmit.
+    RX_OVERRUN = 1U << 3, // SR.ORE: a new byte arrived before DR was read.
+
+    RX_IRQ = 1U << 5, // CR1.RXNEIE: enable interrupt requests when RXNE is set.
+    TX_IRQ = 1U << 7, // CR1.TXEIE: enable interrupt requests when TXE is set.
+
+    // USART6's external interrupt number in the NVIC.
     USART6_IRQ_NUMBER = 71,
+    // Each 32-bit NVIC register covers 32 IRQs, one bit per IRQ.
     NVIC_IRQS_PER_REGISTER = 32,
+    // IRQ 71 is in register 2 (71 / 32), at byte offset 2 * 4 = 8.
     USART6_NVIC_REGISTER_OFFSET = (USART6_IRQ_NUMBER / NVIC_IRQS_PER_REGISTER)
         * sizeof(uint32_t),
+    // IRQ 71 uses bit 7 (71 % 32) within that register.
     USART6_NVIC_IRQ_MASK = 1U << (USART6_IRQ_NUMBER % NVIC_IRQS_PER_REGISTER)
 };
 
@@ -113,8 +122,9 @@ static void request_transmit(void)
 void USART6_IRQHandler(void)
 {
     uint32_t status = *USART6_SR;
-    // Reading SR followed by DR also clears the overrun flag.
-    if (status & (RX_READY | (1U << 3))) {
+    // ORE is set when a new byte arrives before the previous byte is read.
+    // Reading SR followed by DR clears ORE.
+    if (status & (RX_READY | RX_OVERRUN)) {
         char byte = (char)*USART6_DR;
         if ((status & RX_READY) && !push(&rx, byte))
             ++rx_dropped;
@@ -127,7 +137,7 @@ void USART6_IRQHandler(void)
     if (tx_empty())
         *USART6_CR1 &= ~TX_IRQ;
     else
-        *USART6_CR1 |= TX_IRQ;
+		*USART6_CR1 |= TX_IRQ;
 }
 #endif
 
@@ -224,16 +234,22 @@ void uart_init(void)
     const uint32_t usart6_clock_enable = 1U << 5;
 
     // USART6 TX is PC6, and RX is PC7. Both use AF8.
+    // AFRL uses four bits per pin. PC6 starts at bit 6 * 4, PC7 at 7 * 4.
+    // 0xF selects all four bits for clearing, then 8 selects AF8.
     const uint32_t tx_af_mask = 0xFU << 24;
     const uint32_t rx_af_mask = 0xFU << 28;
     const uint32_t tx_usart6_af = 8U << 24;
     const uint32_t rx_usart6_af = 8U << 28;
 
+    // MODER uses two bits per pin. PC6 starts at bit 6 * 2, PC7 at 7 * 2.
+    // 3 (0b11) selects the whole field for clearing. 2 (0b10) sets alternate function mode.
     const uint32_t tx_mode_mask = 3U << 12;
     const uint32_t rx_mode_mask = 3U << 14;
     const uint32_t tx_alternate_mode = 2U << 12;
     const uint32_t rx_alternate_mode = 2U << 14;
 
+    // PUPDR also uses two bits per pin. Clear both fields before setting the pull modes.
+    // 0 leaves TX without a pull resistor. 1 pulls RX high when no transmitter drives it.
     const uint32_t tx_pull_mask = 3U << 12;
     const uint32_t rx_pull_mask = 3U << 14;
     const uint32_t tx_no_pull = 0U << 12;

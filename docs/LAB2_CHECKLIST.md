@@ -1,6 +1,6 @@
 # Lab 2 checklist — UART
 
-Source: [SDK-1.1M manual](../SDK-1.1M_26092301.pdf), Lab 2 (section 5.2, printed pages 78–82), plus the lab-wide report and code requirements (printed pages 72–73). Check the branch for your assigned variant.
+Source: [SDK-1.1M manual](../SDK-1.1M_26101101.pdf), Lab 2 (section 5.2, printed pages 78–82), plus the lab-wide report and code requirements (printed pages 72–73). Check the branch for your assigned variant.
 
 ## Before implementation
 

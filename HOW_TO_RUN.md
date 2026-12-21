@@ -53,3 +53,7 @@ The test checks exact UART echo and replies in both interrupt and polling modes,
 - Check that the cable is plugged into **DBG USB**, not the processor module's USB connector.
 - On Linux, grant the logged-in user access to the debugger (`0403:6010`) with a udev rule, then reload udev rules and reconnect the board. The handbook in `README.md`, section 4.2, has the rule and setup steps.
 - Confirm the debug configuration uses the SDK-specific OpenOCD script above.
+
+## ЛР3 и ЛР4 по редакции 11.10.2026
+
+Вариант 2 «Компас» находится в отдельных рабочих деревьях. Ветка `lab3` в `../stm32-test.lab3` содержит реализацию без ОС, ветка `lab4` в `../stm32-test.lab4` использует FreeRTOS. В каждой папке есть свой HOW_TO_RUN.md, клиент compass.py и тест tests/compass_test.py. Основное дерево сохраняет ЛР2.

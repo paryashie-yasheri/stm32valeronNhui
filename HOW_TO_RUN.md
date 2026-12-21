@@ -56,4 +56,4 @@ The test checks exact UART echo and replies in both interrupt and polling modes,
 
 ## ЛР3 и ЛР4 по редакции 11.10.2026
 
-Вариант 2 «Компас» находится в отдельных рабочих деревьях. Ветка `lab3` в `../stm32-test.lab3` содержит реализацию без ОС, ветка `lab4` в `../stm32-test.lab4` использует FreeRTOS. В каждой папке есть свой HOW_TO_RUN.md, клиент compass.py и тест tests/compass_test.py. Основное дерево сохраняет ЛР2.
+Для [ЛР3](lab3/HOW_TO_RUN.md) выполните `make -C lab3`. Вариант 2 «Компас» работает без ОС. Проект в `lab1` сохраняет ЛР2.

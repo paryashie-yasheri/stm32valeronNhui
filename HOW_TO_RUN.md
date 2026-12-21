@@ -57,3 +57,5 @@ The test checks exact UART echo and replies in both interrupt and polling modes,
 ## ЛР3 и ЛР4 по редакции 11.10.2026
 
 Для [ЛР3](lab3/HOW_TO_RUN.md) выполните `make -C lab3`. Вариант 2 «Компас» работает без ОС. Проект в `lab1` сохраняет ЛР2.
+
+Для [ЛР4](lab4/HOW_TO_RUN.md) выполните `make -C lab4`. В этой версии FreeRTOS распределяет время процессора между обновлением экрана и обработкой команд ПК. Сравнить главный цикл и задачи можно в [lab3/Src/main.c](lab3/Src/main.c) и [lab4/Src/main.c](lab4/Src/main.c).

@@ -24,3 +24,4 @@ Thumbs.db
 *~
 /compass.log
 /.venv/
+__pycache__/

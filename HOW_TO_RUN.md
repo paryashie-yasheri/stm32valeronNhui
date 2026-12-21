@@ -1,75 +1,61 @@
-# Lab 4 — I²C keypad and garland (variant 2)
+# ЛР4. Компас, вариант 2
 
-The firmware runs on the SDK-1.1M STM32F427VITx module. Use the board's **DBG USB** connector for JTAG and USART6. In STM32CubeIDE import the existing `lab1` project and build it. The project name is unchanged. Alternatively, with the GNU Arm toolchain on PATH:
+Положите плату горизонтально. На OLED видны X, Y, Z в отсчётах магнитометра LSM9DS1 после масштабирования, вектор (X, Y) и номер кадра 00–99. Положительная X направлена вправо, Y вверх. При нулевой проекции остаётся точка. Наклон, металл и магнитные поля рядом со стендом влияют на показания. Для проверки севера сравните направление с независимым компасом вдали от металла. После калибровки align_to_screen() меняет знак X и поворачивает вектор на 45,28° влево для экрана и клиента. Поверните плату по часовой стрелке на четверть оборота. Стрелка должна повернуться относительно экрана против часовой стрелки примерно на 90°.
+
+## Запуск
+
+Подключите DBG USB. В STM32CubeIDE импортируйте проект lab1 из этой ветки, выполните Clean и Build. Для запуска из терминала добавьте в PATH каталог bin компилятора GNU Arm и OpenOCD, а в OPENOCD_SCRIPTS укажите каталог st_scripts из CubeIDE.
 
 ```sh
 make -C lab1
+openocd -s lab1 -f 'lab1/SDK1_1_M FTDBG.cfg' -c 'adapter speed 1000; program lab1/build/lab4.elf verify reset exit'
 ```
 
-The CLI build produces `lab1/build/lab4.elf`. If the compiler comes from a CubeIDE installation, pass `CROSS_COMPILE=/path/to/bin/arm-none-eabi-` to Make. Use the SDK-specific `lab1/SDK1_1_M FTDBG.cfg` OpenOCD configuration and the CubeIDE OpenOCD scripts. In CubeIDE select the **User Defined** configuration script, start Debug, and resume from `main`. To program the CLI build from the repository root:
+Клиенту нужен Python 3 с Tk и pyserial. Используйте второй интерфейс FTDI (if01). В Windows вместо /dev/ttyUSB1 укажите имя порта, например COM5.
 
 ```sh
-openocd -s lab1 -f 'lab1/SDK1_1_M FTDBG.cfg' -c 'program lab1/build/lab4.elf verify reset exit'
+python3 -m venv .venv
+.venv/bin/python -m pip install pyserial pyftdi
+.venv/bin/python compass.py /dev/ttyUSB1
 ```
 
-Connect to USART6 with 38400 baud, 8N1 and no flow control. The terminal displays status and keypad test codes. Input comes from the physical keypad.
+Если доступны USB-устройство и libusb, можно открыть второй канал напрямую. Закройте другие программы, использующие порт. На Linux нумерация ttyUSB после подключения может измениться.
 
 ```sh
-picocom --baud 38400 --databits 8 --parity n --stopbits 1 --flow n /dev/ttyUSB1
+.venv/bin/python compass.py ftdi://ftdi:2232h/2
 ```
 
-## Keypad
+После подключения дождитесь ответа стенда. Установите три ползунка от 0 до 200 % и нажмите «Применить масштаб». Значения действуют до следующей команды или сброса платы. Начальные значения 100 %. Файл compass.log содержит время, направление и текст сообщений.
 
-At startup the application plays preset 1. Tap the side-panel user button to
-toggle keypad test mode. In test mode each debounced press prints its numeric
-code. Tap the side button again to resume application input. The animation keeps
-playing in both modes.
+## Протокол и проверка
 
-Codes are assigned left to right in each row, starting at the top. The board's
-SB labels are numbered down each column.
+USART6, 38400 8N1, ASCII, конец строки LF. PING вызывает PONG. SET 100 50 0 оставляет X, делит Y пополам и обнуляет Z. Ответ OK подтверждает изменение, ERR сохраняет прежние коэффициенты. DATA x y z frame отправляется после передачи кадра на OLED. При I2C_ERROR программа повторяет инициализацию.
 
-| Code | Button | Playback | Editor |
-| --- | --- | --- | --- |
-| 1 | SB1 | Next mode | Green |
-| 2 | SB5 | Previous mode | Yellow |
-| 3 | SB9 | Speed ×1.1 | Red |
-| 4 | SB2 | Speed ×0.9 | Off |
-| 5 | SB6 | Print saved sequence | Brightness +10 percentage points |
-| 6 | SB10 | — | Brightness −10 percentage points |
-| 7 | SB3 | — | Duration +100 ms |
-| 8 | SB7 | — | Duration −100 ms |
-| 9 | SB11 | — | Toggle fade / hold |
-| 10 | SB4 | — | Cancel |
-| 11 | SB8 | — | Add step |
-| 12 | SB12 | Open editor | Save and play |
+Закройте клиент и запустите `.venv/bin/python tests/compass_test.py ftdi://ftdi:2232h/2`. Тест проверяет связь, смену масштаба, отказ при 201 %, порядок 110 кадров и частоту. В конце восстанавливает 100 %. На стенде в обеих версиях получено около 25 кадров/с по UART. Визуально проверьте OLED и сравните стрелку с клиентом при повороте платы.
 
-Speed is bounded to 10–1000%, a step lasts 100–5000 ms, and the draft holds up
-to eight steps. A valid sequence includes two distinct colors at nonzero
-brightness. Saved settings remain in RAM until reset.
+## Реализация
 
-## Verification
+Ядро работает на 90 МГц. I2C1 на PB8/PB9 работает примерно на 395 кГц. Сброс SSD1306 выполняется через PCA9538. Кадр занимает 1024 байта, передача занимает примерно 24 мс. Период обновления 40 мс. Прерывание USART6 обслуживает очереди приёма и передачи.
 
-The Python verifier compiles and exercises the actual C scanner and application
-against a simulated PCA9538, then runs the inherited animation tests.
+В ЛР3 один цикл последовательно читает датчик, рисует кадр и обрабатывает команды в оставшееся время. Это экономит память, но обработка команды может ждать завершения передачи кадра.
 
-```sh
-python3 -B tests/lab4_keypad.py
-```
+В ЛР4 используется FreeRTOS-Kernel V11.2.0 (исходники и лицензия в Src/FreeRTOS, заголовки в Inc/FreeRTOS). Задача OLED с приоритетом 2 единолично управляет I2C, задача UART с приоритетом 1 обрабатывает протокол. Очередь хранит последний кадр телеметрии. Коэффициенты передаются одним 32-битным словом. Период задаёт xTaskDelayUntil. Задачи проще расширять независимо, но нужны отдельные стеки и память ядра. При опросе I2C старшая задача всё ещё задерживает младшую. Секция BSS в сборке Makefile выросла с 2952 до 35952 байт, включая кучу FreeRTOS.
 
-With the board flashed, picocom closed, and a local OpenOCD Tcl server on port
-6666, run the live check. The script resets the board, checks UART startup and
-the I²C/PWM configuration, confirms that four-row scans are completing,
-and samples the three PWM channels. Pass `--elf lab1/Debug/lab1.elf` when the
-board is running the CubeIDE build.
+## Как читать код
 
-```sh
-python3 -B tests/lab4_keypad.py --port /dev/ttyUSB1 --openocd-tcl 6666 --show-trace
-```
+Для номера 12 из пяти вариантов выбираем второй по формуле `12 % 5 = 2`.
 
-Add `--interactive` to follow prompts for all 12 physical keys, hold and chord
-handling, mode switching, and application navigation. Without OpenOCD, give
-`--port` and reset the board when prompted. UART and debugger checks run on the
-host. No test commands are included in the firmware.
+Начните с `lab1/Src/main.c`. Найдите вызов `update_compass()` и откройте его в `compass.c`. Функция `refresh_screen()` показывает, как одно измерение попадает на экран и в сообщение для ПК.
 
-Build the report with `typst compile --root . report-template/lab4.typ`. See the
-[requirements and defense checklist](docs/LAB4_REQUIREMENTS.md).
+1. В `devices.c` функция `read_magnetic_field()` собирает значения X, Y, Z из шести байтов магнитометра.
+2. В `compass.c` функция `apply_scale()` умножает каждое значение на заданный процент и делит на 100. Например, при 50 % из −430 получится −215.
+3. В `graphics.c` функция `show_compass()` рисует текст и стрелку в памяти. Затем `oled_write_frame()` отправляет рисунок на дисплей.
+4. Вернитесь в `refresh_screen()`. Вызов `snprintf()` записывает те же значения и номер кадра в строку для компьютера.
+
+Если хотите разобраться в железе, откройте `board_init.c` с настройкой частоты ядра, `i2c.c` с обменом по общей шине и `uart.c` с обработчиком прерывания USART6.
+
+## Калибровка компаса
+
+Для этого стенда центр окружности по 920 измерениям при горизонтальном повороте составил (571, 2519) в отсчётах датчика. В `compass.c` функция `correct_magnetic_offset()` вычитает эти значения из X и Y до масштабирования. Ось Z при таком повороте откалибровать нельзя. Экран и клиент показывают значения с учётом поправки. На другой плате смещение нужно измерить заново.
+
+За направление вверх приняли север по телефону. В этом положении средние значения по 83 измерениям после смены знака X составили X = 772,55 и Y = 765. Угол от вертикали равен atan2(X, Y). После поправки при масштабе 100 % ожидаем X около нуля и положительный Y.

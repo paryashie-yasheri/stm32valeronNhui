@@ -1,7 +1,7 @@
 # Lab 2 UART Requirements
 [Конспект для защиты на русском](LAB2_THEORY_RU.md)
 
-See the [SDK-1.1M manual](../SDK-1.1M_26092301.pdf), section 5.2, printed pages 78–82. This project implements Variant 2, Garland. The [Lab 2 checklist](LAB2_CHECKLIST.md) covers all five variants and the report and defense requirements.
+See the [SDK-1.1M manual](../SDK-1.1M_26101101.pdf), section 5.2, printed pages 78–82. This project implements Variant 2, Garland. The [Lab 2 checklist](LAB2_CHECKLIST.md) covers all five variants and the report and defense requirements.
 
 ## Оригинальный текст методички
 

@@ -25,3 +25,5 @@ Thumbs.db
 
 # Python test bytecode
 __pycache__/
+/compass.log
+/.venv/
